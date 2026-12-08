@@ -18,7 +18,7 @@ Send files from your Windows PC to your phone (and back) by scanning a QR code. 
 
 Requires Windows 10 or 11. Nothing else to install.
 
-1. Download the latest `WifiSend.zip` from [Releases](../../releases/latest) and unzip it.
+1. [Download the zip](https://github.com/W00Dface222/wifi-send/archive/refs/heads/main.zip) and unzip it.
 2. Double-click `Install.cmd`.
 3. Click **Yes** when Windows asks to add the firewall rule.
 
