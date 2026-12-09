@@ -201,12 +201,19 @@ namespace WifiSend
         public Server(string uploadDir)
         {
             UploadDir = uploadDir;
-            byte[] r = new byte[12];
+            // 5-digit code so the link is easy to type. Guessing is stopped by BlockedAfter below.
+            byte[] r = new byte[4];
             using (RandomNumberGenerator rng = RandomNumberGenerator.Create()) rng.GetBytes(r);
-            Token = Convert.ToBase64String(r).Replace('+', 'x').Replace('/', 'y').TrimEnd('=');
+            Token = (10000 + (int)(BitConverter.ToUInt32(r, 0) % 90000)).ToString(CultureInfo.InvariantCulture);
         }
 
-        public string UrlFor(string ip) { return "http://" + ip + ":" + Port + "/" + Token + "/"; }
+        // Short form for typing: "192.168.1.20/12345" (no port when we got port 80).
+        public string ShortUrlFor(string ip) { return ip + (Port == 80 ? "" : ":" + Port) + "/" + Token; }
+        public string UrlFor(string ip) { return "http://" + ShortUrlFor(ip) + "/"; }
+
+        // A device that asks for this many wrong codes is ignored for the rest of the session.
+        const int BlockedAfter = 10;
+        readonly Dictionary<string, int> wrongTries = new Dictionary<string, int>();
 
         public List<SharedFile> Files { get { lock (files) return new List<SharedFile>(files); } }
 
@@ -245,8 +252,12 @@ namespace WifiSend
 
         public void Start()
         {
-            for (int port = 8765; port <= 8785 && listener == null; port++)
+            // Port 80 first so the typed link needs no ":port"; it is often free on home PCs.
+            List<int> ports = new List<int> { 80 };
+            for (int p = 8765; p <= 8785; p++) ports.Add(p);
+            foreach (int port in ports)
             {
+                if (listener != null) break;
                 try { TcpListener l = new TcpListener(IPAddress.Any, port); l.Start(); listener = l; Port = port; }
                 catch (SocketException) { }
             }
@@ -295,6 +306,8 @@ namespace WifiSend
                 {
                     IPEndPoint remote = (IPEndPoint)client.Client.RemoteEndPoint;
                     if (!Net.IsPrivate(remote.Address)) return; // local network only
+                    string who = remote.Address.ToString();
+                    lock (wrongTries) { int n; if (wrongTries.TryGetValue(who, out n) && n >= BlockedAfter) return; }
                     client.ReceiveTimeout = 60000;
                     client.SendTimeout = 60000;
                     NetworkStream ns = client.GetStream();
@@ -319,7 +332,17 @@ namespace WifiSend
                     if (qm >= 0) { path = target.Substring(0, qm); query = target.Substring(qm + 1); }
 
                     string prefix = "/" + Token;
-                    if (!path.StartsWith(prefix + "/", StringComparison.Ordinal) && path != prefix) { Send(s, 404, "text/plain", "Not found"); return; }
+                    if (!path.StartsWith(prefix + "/", StringComparison.Ordinal) && path != prefix)
+                    {
+                        if (path != "/favicon.ico" && path != "/")
+                        {
+                            int n;
+                            lock (wrongTries) { wrongTries.TryGetValue(who, out n); n++; wrongTries[who] = n; }
+                            if (n == BlockedAfter) Say("Blocked " + who + " after " + n + " wrong codes");
+                        }
+                        Send(s, 404, "text/plain", "Wrong code. Check the number on the PC screen.");
+                        return;
+                    }
                     LastActivity = DateTime.UtcNow;
                     string rest = path.Length > prefix.Length ? path.Substring(prefix.Length + 1) : "";
 
@@ -619,10 +642,12 @@ function next(){if(busy||!queue.length)return;busy=true;var it=queue.shift(),bar
             ipBox.DropDownStyle = ComboBoxStyle.DropDownList;
             foreach (string ip in Net.CandidateAddresses()) ipBox.Items.Add(ip);
             ipBox.SelectedIndexChanged += delegate { RefreshQr(); };
-            urlBox.Bounds = new Rectangle(15, 425, 280, 24);
+            urlBox.Bounds = new Rectangle(15, 424, 280, 26);
             urlBox.ReadOnly = true;
+            urlBox.Font = new Font("Segoe UI Semibold", 11f);
+            urlBox.TextAlign = HorizontalAlignment.Center;
             Button copy = new Button { Text = "Copy link", Bounds = new Rectangle(300, 424, 65, 26) };
-            copy.Click += delegate { try { Clipboard.SetText(urlBox.Text); } catch { } };
+            copy.Click += delegate { try { Clipboard.SetText(server.UrlFor((string)ipBox.SelectedItem)); } catch { } };
             log.Bounds = new Rectangle(15, 458, 350, 95);
             log.IntegralHeight = false;
             log.HorizontalScrollbar = true;
@@ -668,7 +693,7 @@ function next(){if(busy||!queue.length)return;busy=true;var it=queue.shift(),bar
         void RefreshQr()
         {
             string url = server.UrlFor((string)ipBox.SelectedItem);
-            urlBox.Text = url;
+            urlBox.Text = server.ShortUrlFor((string)ipBox.SelectedItem);
             Image old = qr.Image;
             qr.Image = QrCode.Encode(url).ToBitmap(10);
             if (old != null) old.Dispose();

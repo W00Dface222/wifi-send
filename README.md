@@ -30,9 +30,9 @@ To remove it, run `Uninstall.cmd`.
 
 ## How it works
 
-Wifi Send starts a small temporary web server on your PC and shows a QR code with its address, for example `http://192.168.1.20:8765/<random-token>/`. Your phone opens that page and downloads the file directly from the PC.
+Wifi Send starts a small temporary web server on your PC and shows a QR code with its address. The address is short enough to type if you can't scan, for example `192.168.1.20/48213`. Your phone opens that page and downloads the file directly from the PC.
 
-- Each share uses a new random link, so other people on the network can't guess it.
+- Each share uses a new random 5-digit code. A device that tries 10 wrong codes is blocked until the window closes, so the code can't be guessed.
 - The program only answers devices on your local network, and the firewall rule is limited to your local subnet.
 - Nothing is uploaded to the internet.
 - The server stops when you close the window.
